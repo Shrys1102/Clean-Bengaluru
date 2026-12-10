@@ -1,11 +1,47 @@
-frontend/node_modules/
-frontend/dist/
-backend/.venv/
-backend/**/__pycache__/
+# Dependencies & Virtual Environments
+**/node_modules/
+**/.venv/
+**/venv/
+backend/.runtime-packages/
+
+# Build & Cache Artifacts
+**/dist/
+**/build/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.coverage
+**/coverage/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Logs & Local Databases
+*.log
+*.sqlite3
+*.db
+database/mysql/.runtime/
+database/mysql/.runtime*/
+
+# Local Storage & Runtime JSON Stores
 storage/uploads/*
 !storage/uploads/.gitkeep
 !storage/uploads/*_evidence.jpg
-.env
-*.log
-database/mysql/.runtime/
-database/mysql/.runtime*/
+storage/uploads/annotated_*
+storage/videos/
+storage/*.json
+
+# Model Checkpoints (include canonical verified weights < 100 MB only)
+*.pt
+*.onnx
+!backend/models/.gitkeep
+!backend/models/yolov8s-garbage-detection.pt
+!backend/models/yolov8n.pt
+
+# Scratch & Temporary Files
+backend/scratch_ue.txt
+scratch/

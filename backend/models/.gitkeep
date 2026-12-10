@@ -1,0 +1,2 @@
+# Clean Bengaluru model checkpoint directory
+# Checkpoints (.pt) are downloaded on demand or configured via YOLO_MODEL_PATH

@@ -46,7 +46,10 @@ def test_invalid_credentials_and_protected_route_are_rejected():
 def test_authenticated_user_can_create_and_read_own_report():
     auth = register_user()
     headers = {"Authorization": f"Bearer {auth['access_token']}"}
-    created = client.post("/api/v1/reports", headers=headers, data={"location": "Bellandur service road", "category": "illegal_dumping", "description": "Test evidence"}, files={"photo": ("evidence.jpg", io.BytesIO(b"\xff\xd8\xff\xe0test-jpeg"), "image/jpeg")})
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color=(100, 100, 100)).save(buf, format="JPEG")
+    created = client.post("/api/v1/reports", headers=headers, data={"location": "Bellandur service road", "category": "illegal_dumping", "description": "Test evidence"}, files={"photo": ("evidence.jpg", io.BytesIO(buf.getvalue()), "image/jpeg")})
     assert created.status_code == 201
     assert created.json()["case_id"].startswith("CB-")
     assert created.json()["evidence_url"].startswith("/api/v1/reports/")

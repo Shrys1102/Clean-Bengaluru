@@ -1,9 +1,24 @@
+# Clean Bengaluru - Backend Production Dependencies
+# Core API & Web Framework
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
-pydantic-settings==2.7.1
-python-multipart==0.0.20
-sqlalchemy==2.0.36
-pymysql==1.1.1
-email-validator==2.2.0
-python-dotenv==1.0.1
+pydantic>=2.10.0,<3.0.0
+pydantic-settings>=2.7.0,<3.0.0
+python-multipart>=0.0.18,<1.0.0
+python-dotenv>=1.0.1,<2.0.0
+email-validator>=2.2.0,<3.0.0
 
+# Database & Persistence (MySQL Architecture)
+sqlalchemy>=2.0.36,<3.0.0
+pymysql>=1.1.1,<2.0.0
+cryptography>=43.0.0
+
+# Computer Vision & Deep Learning
+# Headless OpenCV distribution only (avoids GUI / libGL runtime dependencies on headless servers)
+opencv-python-headless>=4.10.0,<6.0.0
+numpy>=1.26.0,<3.0.0
+pillow>=10.4.0,<13.0.0
+torch>=2.2.0,<3.0.0
+torchvision>=0.17.0,<1.0.0
+ultralytics>=8.3.0,<9.0.0
+shapely>=2.0.0,<3.0.0

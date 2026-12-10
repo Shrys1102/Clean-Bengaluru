@@ -1,13 +1,15 @@
 services:
   mysql:
     image: mysql:8.4
+    restart: unless-stopped
     environment:
       MYSQL_DATABASE: clean_bengaluru
       MYSQL_USER: ${MYSQL_USER:?MYSQL_USER is required}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+    # Bind to loopback interface only to prevent exposing database port to public networks
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - clean_bengaluru_mysql:/var/lib/mysql
       - ../database/mysql:/docker-entrypoint-initdb.d:ro
@@ -16,41 +18,58 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks:
+      - clean_bengaluru_net
 
   api:
     build:
       context: ..
       dockerfile: backend/Dockerfile
+    restart: unless-stopped
     environment:
       ENVIRONMENT: production
       MYSQL_DATABASE_URL: ${MYSQL_DATABASE_URL:?MYSQL_DATABASE_URL is required}
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
       CAMERA_INGEST_KEY: ${CAMERA_INGEST_KEY:?CAMERA_INGEST_KEY is required}
+      YOLO_MODEL_PATH: /app/backend/models/yolov8s-garbage-detection.pt
+      SCENE_VALIDATOR_PATH: /app/backend/models/yolov8n.pt
+      UPLOAD_DIR: /app/storage/uploads
     depends_on:
       mysql:
         condition: service_healthy
     ports:
       - "8000:8000"
     volumes:
-      - ../storage:/app/storage
+      # Dedicated volume mount for uploaded evidence so internal model weights (/app/backend/models) are never shadowed
+      - clean_bengaluru_uploads:/app/storage/uploads
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready')"]
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/ready"]
       interval: 10s
       timeout: 5s
-      start_period: 15s
+      start_period: 20s
       retries: 5
+    networks:
+      - clean_bengaluru_net
 
   web:
     build:
       context: ..
       dockerfile: frontend/Dockerfile
       args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:?VITE_API_BASE_URL is required}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8080}
+    restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
     ports:
       - "8080:80"
+    networks:
+      - clean_bengaluru_net
 
 volumes:
   clean_bengaluru_mysql:
+  clean_bengaluru_uploads:
+
+networks:
+  clean_bengaluru_net:
+    driver: bridge
