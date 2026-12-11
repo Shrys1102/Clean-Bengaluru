@@ -15,10 +15,12 @@ import EvidenceImage from '../common/EvidenceImage';
 
 export default function CameraMonitoringTab({ onSelectCaseId }) {
   const [overview, setOverview] = useState(null);
+  const [aiDiag, setAiDiag] = useState(null);
   const [cameras, setCameras] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [incidents, setIncidents] = useState([]);
   const [selectedJobDetail, setSelectedJobDetail] = useState(null);
+  const [showOriginalObs, setShowOriginalObs] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
@@ -51,16 +53,23 @@ export default function CameraMonitoringTab({ onSelectCaseId }) {
   const loadAll = useCallback(async () => {
     setError('');
     try {
-      const [ov, camRes, jobRes, incRes] = await Promise.all([
+      const [ov, camRes, jobRes, incRes, diagRes] = await Promise.all([
         cameraService.getOverview(),
         cameraService.listCameras({ search, status: statusFilter }),
         cameraService.listJobs(),
-        cameraService.listIncidents()
+        cameraService.listIncidents(),
+        fetch(`${API_BASE_URL}/api/v1/ai/diagnostics`, {
+          credentials: 'include',
+          headers: localStorage.getItem('cb_admin_session')
+            ? { Authorization: `Bearer ${localStorage.getItem('cb_admin_session')}` }
+            : {}
+        }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
       ]);
       setOverview(ov);
       setCameras(camRes.items || []);
       setJobs(jobRes.items || []);
       setIncidents(incRes.items || []);
+      if (diagRes) setAiDiag(diagRes);
     } catch (err) {
       setError(err.message || 'Unable to load camera monitoring data.');
     } finally {
@@ -179,6 +188,18 @@ export default function CameraMonitoringTab({ onSelectCaseId }) {
         <div className="success-banner" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
           <strong>Camera Provisioned — Save One-Time HMAC Secret (never shown again):</strong>
           <code style={{ fontSize: '12px', wordBreak: 'break-all' }}>{newCamSecret}</code>
+        </div>
+      )}
+
+      {/* AI Model Status Bar */}
+      {aiDiag && (
+        <div style={{ background: aiDiag.detector?.primary_loaded ? '#f0f7f2' : '#fef2f2', border: `1px solid ${aiDiag.detector?.primary_loaded ? '#bbf7d0' : '#fecaca'}`, borderRadius: '6px', padding: '10px 14px', fontSize: '12px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+          <div>
+            <strong>AI Model:</strong> {aiDiag.detector?.model_id} ({aiDiag.active_version || 'v1.0.0-baseline'}) ·{' '}
+            <strong>Status:</strong> {aiDiag.detector?.primary_loaded ? 'Loaded & Ready' : 'Unavailable'} ·{' '}
+            <strong>Device:</strong> {aiDiag.detector?.device || 'cpu'}
+          </div>
+          {aiDiag.detector?.load_error && <div style={{ color: '#dc2626' }}>{aiDiag.detector.load_error}</div>}
         </div>
       )}
 
@@ -330,8 +351,14 @@ export default function CameraMonitoringTab({ onSelectCaseId }) {
                   <div>
                     <strong>{job.job_id}</strong> · <span className="status-pill">{job.source_type}</span> · <strong>{job.status}</strong> ({job.progress_percentage}%)
                     <div style={{ fontSize: '12px', color: '#4b5563' }}>
-                      Frames: {job.processed_frames}/{job.total_frames} · Detections: {job.detections_count} · Incidents: {job.incidents_created}
+                      Frames: {job.processed_frames}/{job.total_frames} · Frames w/ Detections: {job.frames_with_detections ?? 0} · Detections: {job.detections_count} · Incidents: {job.incidents_created}
                     </div>
+                    {job.ai_status && (
+                      <div style={{ fontSize: '11px', color: job.ai_status === 'model_unavailable' ? '#dc2626' : '#4b5563', marginTop: '2px' }}>
+                        AI Status: <strong>{job.ai_status}</strong>
+                        {job.ai_status === 'completed_zero_detections' ? ' (Inference executed; 0 waste objects exceeded confidence/ROI thresholds)' : ''}
+                      </div>
+                    )}
                   </div>
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <button
@@ -361,25 +388,55 @@ export default function CameraMonitoringTab({ onSelectCaseId }) {
       {/* Selected Job Observations & Camera Incidents Explorer */}
       {selectedJobDetail && (
         <div style={{ background: '#fff', border: '1px solid #e2e4df', borderRadius: '6px', padding: '16px' }}>
-          <h3 style={{ marginTop: 0 }}>
-            Job {selectedJobDetail.job?.job_id} — Sampled Observations ({selectedJobDetail.observations?.length || 0})
-          </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' }}>
-            {(selectedJobDetail.observations || []).slice(0, 12).map((obs) => (
-              <div key={obs.observation_id} style={{ border: '1px solid #e5e7eb', borderRadius: '4px', padding: '8px', fontSize: '12px' }}>
-                {obs.evidence_rel_path && (
-                  <EvidenceImage
-                    src={`${API_BASE_URL}${obs.evidence_rel_path}`}
-                    sessionKey="cb_admin_session"
-                    alt={obs.observation_id}
-                    style={{ width: '100%', height: '110px', objectFit: 'cover', borderRadius: '4px', marginBottom: '6px' }}
-                  />
-                )}
-                <div><strong>t={obs.timestamp_sec}s</strong> (frame {obs.frame_index})</div>
-                <div>Score: {obs.density_score ?? 0} ({obs.severity || 'low'})</div>
-                <div style={{ color: '#4b5563' }}>Loc: {obs.location_source}</div>
-              </div>
-            ))}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+            <h3 style={{ margin: 0 }}>
+              Job {selectedJobDetail.job?.job_id} — Sampled Observations ({selectedJobDetail.observations?.length || 0})
+            </h3>
+            <button type="button" className="outline-button" onClick={() => setShowOriginalObs((v) => !v)}>
+              {showOriginalObs ? 'Show Annotated (YOLO + ROI)' : 'Show Original Frames'}
+            </button>
+          </div>
+          <div style={{ fontSize: '11px', color: '#4b5563', background: '#f7f8f5', padding: '8px 10px', borderRadius: '4px', marginBottom: '12px' }}>
+            <strong>Metric Definitions:</strong> <strong>Detection Confidence</strong> = per-box model score ·{' '}
+            <strong>Garbage Density (0–100)</strong> = <code>0.4×min(count/10,1) + 0.6×min(ROI_area_coverage,1)</code> (2D visual coverage, not mass) ·{' '}
+            <strong>Model Accuracy</strong> = <em>Not established (no labeled Bengaluru eval set)</em>.
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '12px' }}>
+            {(selectedJobDetail.observations || []).slice(0, 16).map((obs) => {
+              const imgPath = showOriginalObs && obs.original_evidence_rel_path
+                ? obs.original_evidence_rel_path
+                : obs.evidence_rel_path;
+              let classes = [];
+              let confs = [];
+              try { classes = JSON.parse(obs.detected_classes_json || '[]'); } catch (_) {}
+              try { confs = JSON.parse(obs.confidence_values_json || '[]'); } catch (_) {}
+              const bd = obs.density_breakdown || {};
+              return (
+                <div key={obs.observation_id} style={{ border: '1px solid #e5e7eb', borderRadius: '4px', padding: '8px', fontSize: '12px' }}>
+                  {imgPath && (
+                    <EvidenceImage
+                      src={`${API_BASE_URL}${imgPath}`}
+                      sessionKey="cb_admin_session"
+                      alt={obs.observation_id}
+                      style={{ width: '100%', height: '120px', objectFit: 'cover', borderRadius: '4px', marginBottom: '6px' }}
+                    />
+                  )}
+                  <div><strong>t={obs.timestamp_sec}s</strong> (frame {obs.frame_index})</div>
+                  <div>Density: <strong>{obs.density_score ?? 0}/100</strong> · Severity: <strong>{obs.severity || 'low'}</strong></div>
+                  {bd.visible_garbage_percentage !== undefined && (
+                    <div style={{ fontSize: '11px', color: '#4b5563' }}>
+                      ROI Coverage: {bd.visible_garbage_percentage}% (cnt_r={bd.count_ratio}, area_r={bd.area_ratio})
+                    </div>
+                  )}
+                  {classes.length > 0 && (
+                    <div style={{ fontSize: '11px', color: '#1f4437' }}>
+                      Predictions: {classes.map((c, i) => `${c} (${Math.round((confs[i] || 0) * 100)}%)`).join(', ')}
+                    </div>
+                  )}
+                  <div style={{ color: '#6b7280', fontSize: '11px' }}>GPS: {obs.location_source || 'unlocated'}</div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

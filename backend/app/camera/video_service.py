@@ -19,7 +19,7 @@ from app.camera.consolidation import consolidate_observations
 from app.camera.store import CameraStore, VIDEO_UPLOAD_ROOT
 from app.camera.telemetry import associate_frame_location
 from app.cv.detector import GarbageDetector, get_detector
-from app.cv.roi import get_roi_for_source
+from app.cv.roi import draw_roi_visualization, get_roi_for_source
 
 logger = logging.getLogger("clean_bengaluru.camera.video")
 
@@ -161,7 +161,9 @@ def execute_video_job(
 
         observations: list[dict[str, Any]] = []
         processed_frames = 0
+        frames_with_detections = 0
         detections_total = 0
+        ai_unavailable_errors: list[str] = []
         prev_gray: np.ndarray | None = None
         frame_idx = 0
 
@@ -216,12 +218,33 @@ def execute_video_job(
                     )
 
                     valid_dets = out.valid_garbage_detections
-                    detections_total += len(valid_dets)
-                    ev_rel_path = None
-                    if (out.density_score or 0) > 0:
-                        ev_name = f"cam_obs_{job_id}_f{frame_idx}.jpg"
-                        cv2.imwrite(str(evidence_output_dir / ev_name), infer_frame)
-                        ev_rel_path = f"/api/v1/cameras/evidence/{ev_name}"
+                    raw_det_count = out.total_raw_detections
+                    filtered_det_count = len(valid_dets)
+                    logger.info(
+                        "video_frame_inference job_id=%s frame=%d ts=%.2fs ai_status=%s raw_dets=%d filtered_dets=%d score=%s latency_ms=%.1f",
+                        job_id, frame_idx, ts_sec, out.status, raw_det_count, filtered_det_count,
+                        out.density_score, out.inference_time_ms,
+                    )
+                    if out.status in {"model_unavailable", "incompatible_classes", "failed"}:
+                        ai_unavailable_errors.append(out.error_message or f"AI inference status: {out.status}")
+
+                    if filtered_det_count > 0:
+                        frames_with_detections += 1
+                    detections_total += filtered_det_count
+
+                    orig_name = f"cam_orig_{job_id}_f{frame_idx}.jpg"
+                    ann_name = f"cam_obs_{job_id}_f{frame_idx}.jpg"
+                    cv2.imwrite(str(evidence_output_dir / orig_name), infer_frame)
+
+                    raw_boxes = [(d.x1, d.y1, d.x2, d.y2, d.confidence, d.class_name) for d in valid_dets]
+                    vis_img = draw_roi_visualization(image=infer_frame, roi=roi, boxes=raw_boxes)
+                    score_lbl = f"Density: {out.density_score if out.density_score is not None else 'N/A'}/100 ({out.severity or 'n/a'})"
+                    cv2.rectangle(vis_img, (8, 8), (340, 36), (20, 40, 30), -1)
+                    cv2.putText(vis_img, score_lbl, (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (212, 227, 143), 1, cv2.LINE_AA)
+                    cv2.imwrite(str(evidence_output_dir / ann_name), vis_img)
+
+                    orig_rel_path = f"/api/v1/cameras/evidence/{orig_name}"
+                    ev_rel_path = f"/api/v1/cameras/evidence/{ann_name}"
 
                     obs = {
                         "observation_id": f"OBS-{uuid4().hex[:10].upper()}",
@@ -237,9 +260,19 @@ def execute_video_job(
                         "interpolation_method": loc["interpolation_method"],
                         "detected_classes_json": json.dumps([d.class_name for d in valid_dets]),
                         "confidence_values_json": json.dumps([round(d.confidence, 4) for d in valid_dets]),
+                        "bounding_boxes_json": json.dumps([[d.x1, d.y1, d.x2, d.y2] for d in valid_dets]),
                         "density_score": out.density_score,
                         "severity": out.severity,
+                        "density_breakdown": {
+                            "count_ratio": out.density.count_ratio,
+                            "area_ratio": out.density.area_ratio,
+                            "visible_garbage_area_px": out.density.visible_garbage_area_px,
+                            "roi_area_px": out.density.roi_area_px,
+                            "visible_garbage_percentage": out.density.visible_garbage_percentage,
+                            "estimation_mode": out.estimation_mode,
+                        },
                         "evidence_rel_path": ev_rel_path,
+                        "original_evidence_rel_path": orig_rel_path,
                     }
                     store.add_observation(obs)
                     observations.append(obs)
@@ -258,6 +291,24 @@ def execute_video_job(
         finally:
             cap.release()
 
+        if processed_frames > 0 and len(ai_unavailable_errors) == processed_frames:
+            err_msg = ai_unavailable_errors[0]
+            logger.error("Video job %s failed because AI model was unavailable: %s", job_id, err_msg)
+            store.update_job(
+                job_id,
+                {
+                    "status": "failed",
+                    "ai_status": "model_unavailable",
+                    "processed_frames": processed_frames,
+                    "frames_with_detections": 0,
+                    "detections_count": 0,
+                    "incidents_created": 0,
+                    "error_message": err_msg,
+                    "completed_at": datetime.now(timezone.utc),
+                },
+            )
+            return store.get_job(job_id)
+
         store.update_job(job_id, {"status": "consolidating", "progress_percentage": 90.0})
         incidents = consolidate_observations(
             observations=observations,
@@ -269,12 +320,15 @@ def execute_video_job(
         for inc in incidents:
             store.save_incident(inc)
 
+        final_ai_status = "completed_with_detections" if detections_total > 0 else "completed_zero_detections"
         store.update_job(
             job_id,
             {
                 "status": "completed",
+                "ai_status": final_ai_status,
                 "progress_percentage": 100.0,
                 "processed_frames": processed_frames,
+                "frames_with_detections": frames_with_detections,
                 "detections_count": detections_total,
                 "incidents_created": len(incidents),
                 "completed_at": datetime.now(timezone.utc),

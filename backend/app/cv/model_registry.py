@@ -67,6 +67,10 @@ def resolve_model_path(env_var: str, default_filename: str, fallback_candidates:
         p = Path(configured)
         if p.is_file():
             return p
+        if not p.is_absolute():
+            repo_root = Path(__file__).resolve().parents[3]
+            if (repo_root / p).is_file():
+                return repo_root / p
         logger.warning(f"Configured {env_var}={configured} does not exist on disk.")
 
     models_dir = get_default_models_dir()
@@ -141,3 +145,120 @@ def verify_checkpoints(models_dir: Path | None = None) -> dict:
         report["checkpoints"][filename] = info
 
     return report
+
+
+import json
+import sys
+import threading
+from datetime import datetime, timezone
+
+REGISTRY_STATE_PATH = Path(__file__).resolve().parents[3] / "storage" / "model_registry.json"
+
+
+class VersionedModelRegistry:
+    """Manages versioned YOLO garbage detection models, activation, and safe rollback."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self.active_version = "v1.0.0-baseline"
+        self.models: dict[str, dict] = {
+            "v1.0.0-baseline": {
+                "version": "v1.0.0-baseline",
+                "name": "yolov8s-garbage-detection",
+                "checkpoint_path": "backend/models/yolov8s-garbage-detection.pt",
+                "sha256": MODEL_SPECS["yolov8s-garbage-detection.pt"].expected_sha256,
+                "classes": ["biological", "cardboard", "metal", "paper", "plastic", "other"],
+                "dataset_version": "initial_pretrained_municipal",
+                "created_at": "2026-10-13T00:00:00+00:00",
+            }
+        }
+        self.history: list[dict] = []
+        if "pytest" not in sys.modules:
+            self._load()
+
+    def _save(self) -> None:
+        if "pytest" in sys.modules:
+            return
+        try:
+            REGISTRY_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            tmp = REGISTRY_STATE_PATH.with_suffix(".tmp")
+            tmp.write_text(json.dumps({
+                "active_version": self.active_version,
+                "models": self.models,
+                "history": self.history,
+            }, indent=2), encoding="utf-8")
+            tmp.replace(REGISTRY_STATE_PATH)
+        except Exception as exc:
+            logger.warning("Failed to save model_registry.json: %s", exc)
+
+    def _load(self) -> None:
+        if not REGISTRY_STATE_PATH.is_file():
+            return
+        try:
+            d = json.loads(REGISTRY_STATE_PATH.read_text(encoding="utf-8"))
+            self.active_version = d.get("active_version", self.active_version)
+            self.models.update(d.get("models", {}))
+            self.history = d.get("history", [])
+        except Exception as exc:
+            logger.warning("Failed to load model_registry.json: %s", exc)
+
+    def register_model(self, version: str, name: str, checkpoint_path: str, dataset_version: str = "bengaluru_garbage") -> dict:
+        p = Path(checkpoint_path)
+        if not p.is_file():
+            repo_root = Path(__file__).resolve().parents[3]
+            if (repo_root / p).is_file():
+                p = repo_root / p
+            else:
+                raise FileNotFoundError(f"Checkpoint not found: {checkpoint_path}")
+        sha = compute_sha256(p)
+        rec = {
+            "version": version,
+            "name": name,
+            "checkpoint_path": str(checkpoint_path),
+            "sha256": sha,
+            "classes": ["biological", "cardboard", "metal", "paper", "plastic", "other"],
+            "dataset_version": dataset_version,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        with self._lock:
+            self.models[version] = rec
+            self._save()
+        return rec
+
+    def activate(self, version: str, actor: str = "admin") -> dict:
+        with self._lock:
+            if version not in self.models:
+                raise KeyError(f"Unknown model version: {version}")
+            prev = self.active_version
+            self.active_version = version
+            self.history.append({
+                "action": "activate",
+                "from_version": prev,
+                "to_version": version,
+                "actor": actor,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            })
+            self._save()
+            return self.models[version]
+
+    def rollback(self, actor: str = "admin") -> dict:
+        with self._lock:
+            target = "v1.0.0-baseline"
+            for ev in reversed(self.history):
+                if ev.get("action") == "activate" and ev.get("from_version") in self.models and ev.get("from_version") != self.active_version:
+                    target = ev["from_version"]
+                    break
+            prev = self.active_version
+            self.active_version = target
+            self.history.append({
+                "action": "rollback",
+                "from_version": prev,
+                "to_version": target,
+                "actor": actor,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            })
+            self._save()
+            return self.models[target]
+
+
+model_registry = VersionedModelRegistry()

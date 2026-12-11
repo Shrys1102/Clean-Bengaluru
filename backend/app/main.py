@@ -360,12 +360,59 @@ def me(user: dict = Depends(current_user)):
 
 @app.get("/api/v1/ai/diagnostics")
 def ai_diagnostics(user: dict = Depends(admin_user)):
-    from app.cv.model_registry import verify_checkpoints
+    from app.cv.model_registry import model_registry, verify_checkpoints
     detector = get_detector()
+    runtime = {}
+    try:
+        import torch, ultralytics
+        runtime = {
+            "pytorch_version": torch.__version__,
+            "ultralytics_version": ultralytics.__version__,
+            "cuda_available": bool(torch.cuda.is_available()),
+        }
+    except Exception:
+        runtime = {"pytorch_version": "unavailable", "ultralytics_version": "unavailable", "cuda_available": False}
     return {
+        "active_version": model_registry.active_version,
         "detector": detector.get_diagnostics(),
+        "runtime": runtime,
         "checkpoints": verify_checkpoints(),
     }
+
+
+@app.get("/api/v1/ai/models")
+def list_registered_models(user: dict = Depends(admin_user)):
+    from app.cv.model_registry import model_registry
+    return {
+        "active_version": model_registry.active_version,
+        "models": list(model_registry.models.values()),
+        "history": model_registry.history,
+    }
+
+
+class ModelActivateRequest(BaseModel):
+    version: str = Field(min_length=1, max_length=64)
+
+
+@app.post("/api/v1/ai/models/activate")
+def activate_registered_model(payload: ModelActivateRequest, user: dict = Depends(admin_user)):
+    from app.cv.detector import reload_detector
+    from app.cv.model_registry import model_registry
+    try:
+        spec = model_registry.activate(payload.version, actor=user.get("email", "admin"))
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Unknown model version: {payload.version}")
+    det = reload_detector(spec["checkpoint_path"])
+    return {"active_version": model_registry.active_version, "model": spec, "detector": det.get_diagnostics()}
+
+
+@app.post("/api/v1/ai/models/rollback")
+def rollback_registered_model(user: dict = Depends(admin_user)):
+    from app.cv.detector import reload_detector
+    from app.cv.model_registry import model_registry
+    spec = model_registry.rollback(actor=user.get("email", "admin"))
+    det = reload_detector(spec["checkpoint_path"])
+    return {"active_version": model_registry.active_version, "model": spec, "detector": det.get_diagnostics()}
 
 @app.post("/api/v1/ingest/camera", status_code=201)
 def ingest_camera_signal(payload: CameraSignal, request: Request, camera_key: str | None = Header(default=None, alias="X-Camera-Key")):

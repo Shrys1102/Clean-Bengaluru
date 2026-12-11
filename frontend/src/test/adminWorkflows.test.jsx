@@ -3,10 +3,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import AdminLogin from '../components/auth/AdminLogin';
 import ResidentLogin from '../components/auth/ResidentLogin';
+import AdminPortal from '../pages/AdminPortal';
 import CameraMonitoringTab from '../components/admin/CameraMonitoringTab';
 import MunicipalOpsTab from '../components/admin/MunicipalOpsTab';
 import StatsStrip from '../components/dashboard/StatsStrip';
-import { authService, cameraService, municipalService } from '../services/api';
+import { authService, cameraService, municipalService, reportService } from '../services/api';
 
 describe('Clean Bengaluru Frontend Automated Suite', () => {
   beforeEach(() => {
@@ -162,5 +163,26 @@ describe('Clean Bengaluru Frontend Automated Suite', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Reopen/i }));
     expect(await screen.findByText(/Administrator access is required/i)).toBeInTheDocument();
+  });
+
+  it('AdminPortal exposes Bus Camera & Video Monitoring and Municipal Ops tabs', async () => {
+    vi.spyOn(reportService, 'getAdminReports').mockResolvedValue({ items: [] });
+    vi.spyOn(cameraService, 'getOverview').mockResolvedValue({
+      total_cameras: 1, active_cameras: 1, offline_cameras: 0,
+      maintenance_cameras: 0, simulated_cameras: 0,
+      total_videos_processed: 0, active_jobs: 0, incidents_generated: 0
+    });
+    vi.spyOn(cameraService, 'listCameras').mockResolvedValue({ items: [] });
+    vi.spyOn(cameraService, 'listJobs').mockResolvedValue({ items: [] });
+    vi.spyOn(cameraService, 'listIncidents').mockResolvedValue({ items: [] });
+
+    render(<AdminPortal onBack={() => {}} />);
+    const camTab = await screen.findByRole('tab', { name: /Bus Camera & Video Monitoring/i });
+    expect(camTab).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Municipal Teams & Analytics/i })).toBeInTheDocument();
+
+    fireEvent.click(camTab);
+    expect(await screen.findByText(/Bus Camera Fleet/i)).toBeInTheDocument();
+    expect(screen.getByText(/Video Upload & AI Processing Job/i)).toBeInTheDocument();
   });
 });

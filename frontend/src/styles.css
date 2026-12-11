@@ -10,3 +10,10 @@
 @keyframes map-pulse{0%{transform:scale(0.95);opacity:0.8}50%{transform:scale(1.4);opacity:0.2}100%{transform:scale(0.95);opacity:0.8}}
 .custom-leaflet-marker,.custom-hotspot-marker{background:transparent!important;border:none!important}
 .leaflet-container{font-family:'DM Sans',sans-serif!important}
+
+.admin-portal .outline-button{background:#fffdf6;color:var(--ink);border:1px solid var(--line);padding:9px 14px;border-radius:3px;font-size:12px;font-weight:600}
+.admin-portal .outline-button:hover{background:#eeece3;border-color:#b8bdb2}
+.admin-nav-tabs{display:flex;gap:10px;margin:22px 0 20px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:14px}
+.admin-nav-tab{border:1px solid var(--line);background:#fffdf6;color:var(--ink);padding:11px 18px;border-radius:3px;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.admin-nav-tab:hover{background:#eeece3}
+.admin-nav-tab.active{background:var(--ink);color:#fff;border-color:var(--ink)}

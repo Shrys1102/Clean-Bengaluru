@@ -1,0 +1,13 @@
+path: ../../datasets/bengaluru_garbage
+train: images/train
+val: images/val
+test: images/test
+
+nc: 6
+names:
+  0: biological
+  1: cardboard
+  2: metal
+  3: paper
+  4: plastic
+  5: other

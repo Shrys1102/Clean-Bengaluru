@@ -77,7 +77,7 @@ class CameraStore:
                     for cid, items in self.telemetry.items()
                 },
                 "videos": {k: {vk: _iso(vv) for vk, vv in v.items()} for k, v in self.videos.items()},
-                "jobs": {k: {jk: _iso(jv) for jk, jv in v.items()} for k, jv in self.jobs.items()},
+                "jobs": {k: {jk: _iso(jv) for jk, jv in v.items()} for k, v in self.jobs.items()},
                 "observations": {
                     jid: [{ok: _iso(ov) for ok, ov in obs.items()} for obs in obs_list]
                     for jid, obs_list in self.observations.items()

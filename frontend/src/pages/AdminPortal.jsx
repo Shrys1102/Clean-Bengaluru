@@ -240,24 +240,30 @@ export default function AdminPortal({ onBack }) {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
+        <div className="admin-nav-tabs" role="tablist" aria-label="Admin Operations Sections">
           <button
             type="button"
-            className={activeTab === 'reports' ? 'button-dark' : 'outline-button'}
+            role="tab"
+            aria-selected={activeTab === 'reports'}
+            className={`admin-nav-tab ${activeTab === 'reports' ? 'active' : ''}`}
             onClick={() => setActiveTab('reports')}
           >
             Reports &amp; Triage ({reports.length})
           </button>
           <button
             type="button"
-            className={activeTab === 'cameras' ? 'button-dark' : 'outline-button'}
+            role="tab"
+            aria-selected={activeTab === 'cameras'}
+            className={`admin-nav-tab ${activeTab === 'cameras' ? 'active' : ''}`}
             onClick={() => setActiveTab('cameras')}
           >
             Bus Camera &amp; Video Monitoring
           </button>
           <button
             type="button"
-            className={activeTab === 'municipal' ? 'button-dark' : 'outline-button'}
+            role="tab"
+            aria-selected={activeTab === 'municipal'}
+            className={`admin-nav-tab ${activeTab === 'municipal' ? 'active' : ''}`}
             onClick={() => setActiveTab('municipal')}
           >
             Municipal Teams &amp; Analytics

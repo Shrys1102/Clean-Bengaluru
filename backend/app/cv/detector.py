@@ -188,6 +188,11 @@ class GarbageDetector:
         self.load_error: str | None = None
 
         if configured_path:
+            p_cfg = Path(configured_path)
+            if not p_cfg.is_file() and not p_cfg.is_absolute():
+                repo_root = Path(__file__).resolve().parents[3]
+                if (repo_root / p_cfg).is_file():
+                    configured_path = str(repo_root / p_cfg)
             self.model_path = configured_path
             self._load_model(configured_path)
         else:
@@ -213,6 +218,10 @@ class GarbageDetector:
         """Attempt loading secondary scene/person/vehicle validator model."""
         if path_str:
             p = Path(path_str)
+            if not p.is_file() and not p.is_absolute():
+                repo_root = Path(__file__).resolve().parents[3]
+                if (repo_root / p).is_file():
+                    p = repo_root / p
             if p.is_file():
                 try:
                     from ultralytics import YOLO
@@ -672,11 +681,20 @@ class GarbageDetector:
     detect = detect_and_estimate
 
 
-# Global singleton detector instance
+# Global singleton detector instance (thread-safe reload for model activation/rollback)
+import threading as _threading
+_detector_lock = _threading.RLock()
 _detector_instance: GarbageDetector | None = None
 
 def get_detector() -> GarbageDetector:
     global _detector_instance
-    if _detector_instance is None:
-        _detector_instance = GarbageDetector()
-    return _detector_instance
+    with _detector_lock:
+        if _detector_instance is None:
+            _detector_instance = GarbageDetector()
+        return _detector_instance
+
+def reload_detector(model_path: str | None = None) -> GarbageDetector:
+    global _detector_instance
+    with _detector_lock:
+        _detector_instance = GarbageDetector(model_path=model_path)
+        return _detector_instance

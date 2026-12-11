@@ -45,3 +45,12 @@ storage/*.json
 # Scratch & Temporary Files
 backend/scratch_ue.txt
 scratch/
+
+# Build 12-13 Dataset Captures & Training Runs
+datasets/bengaluru_garbage/raw/*
+!datasets/bengaluru_garbage/raw/.gitkeep
+datasets/bengaluru_garbage/extracted_frames/*.jpg
+datasets/bengaluru_garbage/images/**/*.jpg
+datasets/bengaluru_garbage/images/**/*.png
+runs/
+backend/storage/
